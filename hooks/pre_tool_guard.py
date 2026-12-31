@@ -18,7 +18,8 @@ SENSITIVE_PATH = re.compile(
 )
 SENSITIVE_READ = re.compile(
     r"(?:get-content|set-content|type\s+|cat\s+|more\s+|head\s+|tail\s+|"
-    r"select-string|read-file|read_text|open\s*\(|copy-item|copy\s+)",
+    r"select-string|read-file|read_text|open\s*\(|copy-item|copy\s+|"
+    r"cp\s+|scp\s+|xcopy|robocopy|compress-archive)",
     re.IGNORECASE,
 )
 DESTRUCTIVE_COMMAND = re.compile(
@@ -31,13 +32,28 @@ DESTRUCTIVE_COMMAND = re.compile(
 
 def emit(payload):
     """输出一个符合钩子契约的 JSON 对象。"""
-    print(json.dumps(payload, ensure_ascii=False))
+    text = json.dumps(payload, ensure_ascii=False)
+    # Always write UTF-8 bytes: on Windows stdout defaults to the OEM code page,
+    # which raises UnicodeEncodeError for some locales and corrupts the JSON.
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        try:
+            buffer.write(text.encode("utf-8") + b"\n")
+            buffer.flush()
+            return
+        except OSError:
+            pass
+    print(text)
 
 
 def read_event():
     """读取并解析标准输入事件；解析失败时返回空对象。"""
     try:
-        raw = sys.stdin.read()
+        buffer = getattr(sys.stdin, "buffer", None)
+        if buffer is not None:
+            raw = buffer.read().decode("utf-8", "replace")
+        else:
+            raw = sys.stdin.read()
         return json.loads(raw or "{}")
     except (OSError, TypeError, ValueError):
         return {}
